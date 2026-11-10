@@ -1,7 +1,6 @@
 import { Link } from "react-router-dom";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { PosCheckoutReview } from "@/components/PosCheckoutReview";
-import { PosProductConfirm } from "@/components/PosProductConfirm";
 import { ProductThumb } from "@/components/ProductThumb";
 import { SaleReceipt } from "@/components/SaleReceipt";
 import { usePos } from "@/context/PosContext";
@@ -57,7 +56,6 @@ export function PosPage() {
   const [lastSale, setLastSale] = useState<SaleRecord | null>(null);
   const [scanMsg, setScanMsg] = useState("");
   const [showCatalog, setShowCatalog] = useState(false);
-  const [confirmProduct, setConfirmProduct] = useState<Product | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -91,15 +89,16 @@ export function PosPage() {
     return products.find((x) => x.id === p.id) ?? p;
   }
 
-  function openProductConfirm(product: Product) {
+  function addProductDirect(product: Product, qty = 1) {
     const fresh = resolveProduct(product);
     const block = posProductBlockReason(fresh);
     if (block) {
       setScanMsg(block);
       return;
     }
-    setScanMsg("");
-    setConfirmProduct(fresh);
+    addToCart(fresh, qty);
+    setScanMsg(`Agregado: ${fresh.name} (${qty})`);
+    searchRef.current?.focus();
   }
 
   function tryScan(code: string) {
@@ -108,16 +107,8 @@ export function PosPage() {
       setScanMsg("Código no encontrado.");
       return;
     }
-    openProductConfirm(hit);
+    addProductDirect(hit);
     setQ("");
-  }
-
-  function confirmAdd(qty: number) {
-    if (!confirmProduct) return;
-    addToCart(resolveProduct(confirmProduct), qty);
-    setScanMsg(`Agregado: ${confirmProduct.name} (${qty})`);
-    setConfirmProduct(null);
-    searchRef.current?.focus();
   }
 
   function onSearchKeyDown(e: KeyboardEvent<HTMLInputElement>) {
@@ -133,8 +124,8 @@ export function PosPage() {
       <header className={styles.posPageHeader}>
         <h1 className={ui.pageTitle}>Punto de venta</h1>
         <p className={`${ui.pageDesc} ${styles.posPageDesc}`}>
-          Escanea la etiqueta: verás la foto para confirmar. Mayoreo si el
-          ticket en menudeo llega a $500+.
+          Escanea o elige en el listado: cada pieza entra directo al ticket.
+          Revisa fotos al cobrar. Mayoreo si el ticket en menudeo llega a $500+.
         </p>
       </header>
 
@@ -221,9 +212,9 @@ export function PosPage() {
                         type="button"
                         className={ui.btn}
                         disabled={!isProductSellableAtPos(fresh)}
-                        onClick={() => openProductConfirm(fresh)}
+                        onClick={() => addProductDirect(fresh)}
                       >
-                        Verificar
+                        Agregar
                       </button>
                     </li>
                   );
@@ -329,14 +320,6 @@ export function PosPage() {
           </div>
         </aside>
       </div>
-
-      {confirmProduct && (
-        <PosProductConfirm
-          product={confirmProduct}
-          onClose={() => setConfirmProduct(null)}
-          onConfirm={confirmAdd}
-        />
-      )}
 
       {reviewOpen && (
         <PosCheckoutReview

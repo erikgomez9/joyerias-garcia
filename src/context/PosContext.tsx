@@ -400,6 +400,12 @@ export function PosProvider({ children }: { children: ReactNode }) {
       setProducts((prev) =>
         prev.map((p) => {
           if (p.id !== id) return p;
+          const status = patch.status ?? p.status;
+          let stock =
+            patch.stock !== undefined
+              ? Math.max(0, Math.floor(patch.stock))
+              : p.stock;
+          if (status === "vendido") stock = 0;
           return {
             ...p,
             name: patch.name?.trim() ?? p.name,
@@ -437,11 +443,8 @@ export function PosProvider({ children }: { children: ReactNode }) {
               patch.inventoryMode !== undefined
                 ? patch.inventoryMode
                 : p.inventoryMode,
-            stock:
-              patch.stock !== undefined
-                ? Math.max(0, Math.floor(patch.stock))
-                : p.stock,
-            status: patch.status ?? p.status,
+            stock,
+            status,
             image: patch.image?.trim() || p.image,
             notes:
               patch.notes !== undefined

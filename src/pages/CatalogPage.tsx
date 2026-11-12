@@ -693,12 +693,14 @@ export function CatalogPage() {
                 <select
                   className={ui.select}
                   value={form.status ?? "disponible"}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const status = e.target.value as ProductStatus;
                     setForm({
                       ...form,
-                      status: e.target.value as ProductStatus,
-                    })
-                  }
+                      status,
+                      stock: status === "vendido" ? 0 : form.stock,
+                    });
+                  }}
                 >
                   {STATUSES.map((s) => (
                     <option key={s} value={s}>

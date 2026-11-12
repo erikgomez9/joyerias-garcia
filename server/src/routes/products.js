@@ -164,6 +164,12 @@ productsRouter.patch("/:id", async (req, res, next) => {
       patch.inWebCatalog = Boolean(body.inWebCatalog);
     }
 
+    const nextStatus =
+      patch.status !== undefined ? patch.status : current.status;
+    if (nextStatus === "vendido") {
+      patch.stock = 0;
+    }
+
     if (body.sku !== undefined || body.barcode !== undefined) {
       const sku = normalizeJewelryCode(
         body.sku?.trim() || body.barcode?.trim() || ""
@@ -203,6 +209,7 @@ productsRouter.patch("/:id", async (req, res, next) => {
     );
     if (
       body.inWebCatalog !== undefined ||
+      body.status !== undefined ||
       body.stock !== undefined ||
       patch.stock !== undefined
     ) {

@@ -12,6 +12,7 @@ const nav = [
   { to: "/comisiones", label: "Comisiones", icon: "％" },
   { to: "/garantias", label: "Garantías", icon: "↺" },
   { to: "/danos", label: "Daños", icon: "✕" },
+  { to: "/salidas", label: "Salidas", icon: "⇢" },
   { to: "/reportes", label: "Reportes", icon: "◈" },
   { to: "/ajustes", label: "Ajustes", icon: "⚙" },
 ];

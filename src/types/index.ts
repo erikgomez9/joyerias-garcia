@@ -28,6 +28,27 @@ export interface DamageRecord {
   at: string;
 }
 
+export interface BranchOutboundLine {
+  productId: string;
+  sku: string;
+  name: string;
+  qty: number;
+  priceMayoreo: number;
+  priceMenudeo: number;
+}
+
+export interface BranchOutboundRecord {
+  id: string;
+  status: "completed" | "cancelled";
+  notes?: string;
+  lines: BranchOutboundLine[];
+  totalQty: number;
+  totalMenudeo: number;
+  totalMayoreo: number;
+  at: string;
+  cancelledAt?: string;
+}
+
 export type WarrantyType = "same_value" | "price_difference" | "refund";
 
 export interface WarrantyCaseRecord {

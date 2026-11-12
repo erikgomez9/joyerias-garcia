@@ -11,6 +11,7 @@ import { SalesReportPage } from "./pages/SalesReportPage";
 import { CommissionsPage } from "./pages/CommissionsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { DamagesPage } from "./pages/DamagesPage";
+import { BranchOutboundPage } from "./pages/BranchOutboundPage";
 import { WarrantyPage } from "./pages/WarrantyPage";
 import { PublicCatalogPage } from "./pages/PublicCatalogPage";
 
@@ -46,6 +47,7 @@ export default function App() {
         <Route path="ventas" element={<SalesPage />} />
         <Route path="comisiones" element={<CommissionsPage />} />
         <Route path="danos" element={<DamagesPage />} />
+        <Route path="salidas" element={<BranchOutboundPage />} />
         <Route path="garantias" element={<WarrantyPage />} />
         <Route path="ajustes" element={<SettingsPage />} />
       </Route>

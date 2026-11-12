@@ -11,7 +11,12 @@ import type {
   PublicCatalogResponse,
   SaleRecord,
 } from "@/types";
-import type { DamageRecord, WarrantyCaseRecord, WarrantyType } from "@/types";
+import type {
+  BranchOutboundRecord,
+  DamageRecord,
+  WarrantyCaseRecord,
+  WarrantyType,
+} from "@/types";
 import type { CommissionReport } from "@/types/commissions";
 import type { DayCloseRecord } from "@/types/dayClose";
 import type { LiveSalesReport } from "@/types/reports";
@@ -235,6 +240,27 @@ export const damagesApi = {
       method: "POST",
       body: JSON.stringify(payload),
     });
+  },
+};
+
+export const branchOutboundsApi = {
+  list(period: SalesPeriod = "month"): Promise<BranchOutboundRecord[]> {
+    const q = new URLSearchParams({ period });
+    return request<BranchOutboundRecord[]>(`/branch-outbounds?${q}`);
+  },
+
+  create(payload: {
+    items: { productId: string; qty: number }[];
+    notes?: string;
+  }): Promise<{ outbound: BranchOutboundRecord }> {
+    return request("/branch-outbounds", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  cancel(id: string): Promise<{ outbound: BranchOutboundRecord }> {
+    return request(`/branch-outbounds/${id}/cancel`, { method: "POST" });
   },
 };
 

@@ -3,6 +3,7 @@ import cors from "cors";
 import express from "express";
 import mongoose from "mongoose";
 import { damagesRouter } from "./routes/damages.js";
+import { branchOutboundsRouter } from "./routes/branchOutbounds.js";
 import { warrantiesRouter } from "./routes/warranties.js";
 import { clientsRouter } from "./routes/clients.js";
 import { ordersRouter } from "./routes/orders.js";
@@ -58,6 +59,7 @@ app.use("/api/v1/commissions", commissionsRouter);
 app.use("/api/v1/sellers", sellersRouter);
 app.use("/api/v1/clients", clientsRouter);
 app.use("/api/v1/damages", damagesRouter);
+app.use("/api/v1/branch-outbounds", branchOutboundsRouter);
 app.use("/api/v1/warranties", warrantiesRouter);
 app.use("/api/v1/orders", ordersRouter);
 

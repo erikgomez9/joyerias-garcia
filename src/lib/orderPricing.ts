@@ -7,18 +7,29 @@ import type { OrderLine, Product } from "@/types";
 
 type PricedLine = Pick<OrderLine, "productId" | "qty" | "unitPrice">;
 
+function productsById(products: Product[]) {
+  return new Map(products.map((p) => [p.id, p]));
+}
+
+function menudeoFromMap(
+  lines: PricedLine[],
+  byId: Map<string, Product>
+): number {
+  return lines.reduce((s, line) => {
+    if (line.productId) {
+      const p = byId.get(line.productId);
+      if (p) return s + p.priceMenudeo * line.qty;
+    }
+    return s + line.unitPrice * line.qty;
+  }, 0);
+}
+
 /** Subtotal como si todo fuera menudeo (piezas del inventario + conceptos). */
 export function orderMenudeoSubtotal(
   lines: PricedLine[],
   products: Product[]
 ): number {
-  return lines.reduce((s, line) => {
-    if (line.productId) {
-      const p = products.find((x) => x.id === line.productId);
-      if (p) return s + p.priceMenudeo * line.qty;
-    }
-    return s + line.unitPrice * line.qty;
-  }, 0);
+  return menudeoFromMap(lines, productsById(products));
 }
 
 /** Misma regla que POS: menudeo ≥ $500 → mayoreo en piezas de inventario. */
@@ -34,10 +45,12 @@ export function applyOrderPricing<T extends PricedLine>(
   lines: T[],
   products: Product[]
 ): T[] {
-  const tier = priceTierForOrderLines(lines, products);
+  const byId = productsById(products);
+  const tier =
+    menudeoFromMap(lines, byId) >= MAYOREO_MIN_TOTAL_MXN ? "mayoreo" : "menudeo";
   return lines.map((line) => {
     if (!line.productId) return line;
-    const p = products.find((x) => x.id === line.productId);
+    const p = byId.get(line.productId);
     if (!p) return line;
     return { ...line, unitPrice: productPrice(p, tier) };
   });

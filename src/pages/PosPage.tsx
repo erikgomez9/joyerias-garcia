@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { PosCheckoutReview } from "@/components/PosCheckoutReview";
 import { ProductThumb } from "@/components/ProductThumb";
 import { SaleReceipt } from "@/components/SaleReceipt";
@@ -18,7 +18,7 @@ import {
 } from "@/lib/productAvailability";
 import { isOutOfStock } from "@/lib/stockDisplay";
 import { productDisplayName } from "@/lib/productSize";
-import { findProductByScan } from "@/lib/posScan";
+import { findProductInIndex, indexProductsByScan } from "@/lib/posScan";
 import {
   paymentMixTotal,
   validatePaymentMix,
@@ -26,6 +26,59 @@ import {
 import type { PaymentMix, Product, SaleRecord, SalePaymentMethod } from "@/types";
 import ui from "@/components/ui.module.css";
 import styles from "./Pages.module.css";
+
+const CATALOG_CAP = 40;
+
+const PosCatalogList = memo(function PosCatalogList({
+  items,
+  hiddenCount,
+  onAdd,
+}: {
+  items: Product[];
+  hiddenCount: number;
+  onAdd: (product: Product) => void;
+}) {
+  return (
+    <>
+      <ul className={styles.posPickList}>
+        {items.map((product) => (
+          <li
+            key={product.id}
+            className={`${styles.posPickItem} ${isOutOfStock(product) ? styles.posPickItemOut : ""}`}
+          >
+            <ProductThumb src={product.image} alt={product.name} />
+            <div className={styles.posPickInfo}>
+              <div className={styles.posPickName}>
+                {productDisplayName(product)}
+              </div>
+              <div className={styles.posPickMeta}>
+                {product.sku} ·{" "}
+                <StockBadge stock={product.stock} status={product.status} />
+              </div>
+            </div>
+            <button
+              type="button"
+              className={ui.btn}
+              disabled={!isProductSellableAtPos(product)}
+              onClick={() => onAdd(product)}
+            >
+              Agregar
+            </button>
+          </li>
+        ))}
+      </ul>
+      {items.length === 0 && (
+        <p className={ui.pageDesc}>No hay piezas que coincidan.</p>
+      )}
+      {hiddenCount > 0 && (
+        <p className={styles.posScanHint}>
+          Hay {hiddenCount} más. Escribe nombre o código para verlas, así el
+          listado no satura la pantalla.
+        </p>
+      )}
+    </>
+  );
+});
 
 export function PosPage() {
   const {
@@ -64,9 +117,11 @@ export function PosPage() {
     return Array.from(s).sort();
   }, [products]);
 
-  const filtered = useMemo(() => {
+  const scanIndex = useMemo(() => indexProductsByScan(products), [products]);
+
+  const catalogView = useMemo(() => {
     const term = q.trim().toLowerCase();
-    return products.filter((p) => {
+    const filtered = products.filter((p) => {
       const okCat = !cat || p.category === cat;
       if (!term) return okCat;
       const hay =
@@ -76,6 +131,10 @@ export function PosPage() {
         (p.size?.toLowerCase().includes(term) ?? false);
       return okCat && hay;
     });
+    return {
+      items: filtered.slice(0, CATALOG_CAP),
+      hiddenCount: Math.max(0, filtered.length - CATALOG_CAP),
+    };
   }, [products, q, cat]);
 
   const priceTier = useMemo(() => priceTierForCart(cart), [cart]);
@@ -85,24 +144,32 @@ export function PosPage() {
     [cart, priceTier]
   );
 
-  function resolveProduct(p: Product): Product {
-    return products.find((x) => x.id === p.id) ?? p;
-  }
+  const productsById = useMemo(() => {
+    return new Map(products.map((p) => [p.id, p]));
+  }, [products]);
 
-  function addProductDirect(product: Product, qty = 1) {
-    const fresh = resolveProduct(product);
-    const block = posProductBlockReason(fresh);
-    if (block) {
-      setScanMsg(block);
-      return;
-    }
-    addToCart(fresh, qty);
-    setScanMsg(`Agregado: ${fresh.name} (${qty})`);
-    searchRef.current?.focus();
-  }
+  const resolveProduct = useCallback(
+    (p: Product) => productsById.get(p.id) ?? p,
+    [productsById]
+  );
+
+  const addProductDirect = useCallback(
+    (product: Product, qty = 1) => {
+      const fresh = productsById.get(product.id) ?? product;
+      const block = posProductBlockReason(fresh);
+      if (block) {
+        setScanMsg(block);
+        return;
+      }
+      addToCart(fresh, qty);
+      setScanMsg(`Agregado: ${fresh.name} (${qty})`);
+      searchRef.current?.focus();
+    },
+    [addToCart, productsById]
+  );
 
   function tryScan(code: string) {
-    const hit = findProductByScan(products, code);
+    const hit = findProductInIndex(scanIndex, code);
     if (!hit) {
       setScanMsg("Código no encontrado.");
       return;
@@ -187,42 +254,11 @@ export function PosPage() {
                   </button>
                 ))}
               </div>
-              <ul className={styles.posPickList}>
-                {filtered.map((p) => {
-                  const fresh = resolveProduct(p);
-                  return (
-                    <li
-                      key={p.id}
-                      className={`${styles.posPickItem} ${isOutOfStock(fresh) ? styles.posPickItemOut : ""}`}
-                    >
-                      <ProductThumb src={fresh.image} alt={fresh.name} />
-                      <div className={styles.posPickInfo}>
-                        <div className={styles.posPickName}>
-                          {productDisplayName(fresh)}
-                        </div>
-                        <div className={styles.posPickMeta}>
-                          {fresh.sku} ·{" "}
-                          <StockBadge
-                            stock={fresh.stock}
-                            status={fresh.status}
-                          />
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className={ui.btn}
-                        disabled={!isProductSellableAtPos(fresh)}
-                        onClick={() => addProductDirect(fresh)}
-                      >
-                        Agregar
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-              {filtered.length === 0 && (
-                <p className={ui.pageDesc}>No hay piezas que coincidan.</p>
-              )}
+              <PosCatalogList
+                items={catalogView.items}
+                hiddenCount={catalogView.hiddenCount}
+                onAdd={addProductDirect}
+              />
             </>
           )}
 

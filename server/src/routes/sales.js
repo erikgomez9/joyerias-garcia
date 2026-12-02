@@ -3,8 +3,8 @@ import mongoose from "mongoose";
 import { assertSellableAtPos } from "../lib/productAvailability.js";
 import { validatePaymentMix } from "../lib/paymentMix.js";
 import { priceTierForSaleLines } from "../lib/salePricing.js";
+import { commitStockSets, loadProductsForIds } from "../lib/stockBatch.js";
 import { touchWebCatalogOnStockChange } from "../lib/webCatalog.js";
-import { ProductModel } from "../models/Product.js";
 import { SaleModel, docToSale } from "../models/Sale.js";
 import { SellerModel } from "../models/Seller.js";
 
@@ -48,41 +48,71 @@ salesRouter.post("/checkout", async (req, res, next) => {
     await session.withTransaction(async () => {
       const lineItems = [];
       const productById = new Map();
+      const qtyByProduct = new Map();
+      const rawLines = [];
       let total = 0;
 
       for (const raw of items) {
-        const productId = raw.productId;
+        const productId = raw.productId ? String(raw.productId) : "";
         const qty = Math.floor(Number(raw.qty));
         const unitPrice = Number(raw.unitPrice);
-        if (!productId || qty < 1 || unitPrice < 0) {
+        if (!mongoose.isValidObjectId(productId) || qty < 1 || unitPrice < 0) {
           throw new Error("Línea de venta inválida.");
         }
+        rawLines.push({ productId, qty, unitPrice });
+        qtyByProduct.set(productId, (qtyByProduct.get(productId) ?? 0) + qty);
+        total += unitPrice * qty;
+      }
 
-        const product = await ProductModel.findById(productId).session(session);
-        if (!product) {
-          throw new Error(`Producto no encontrado: ${productId}`);
-        }
-        assertSellableAtPos(product, qty);
+      const products = await loadProductsForIds(qtyByProduct.keys(), session);
+      for (const product of products) {
         productById.set(product._id.toString(), product);
+      }
+      for (const id of qtyByProduct.keys()) {
+        if (!productById.has(id)) {
+          throw new Error(`Producto no encontrado: ${id}`);
+        }
+      }
 
-        product.stock -= qty;
-        if (product.stock === 0) product.status = "vendido";
-        touchWebCatalogOnStockChange(product);
-        await product.save({ session });
+      const stockOps = [];
+      for (const [id, qty] of qtyByProduct) {
+        const product = productById.get(id);
+        assertSellableAtPos(product, qty);
+        const stock = product.stock - qty;
+        const status = stock === 0 ? "vendido" : product.status;
+        const draft = {
+          stock,
+          catalogSoldOutSince: product.catalogSoldOutSince,
+          catalogWebHidden: product.catalogWebHidden,
+        };
+        touchWebCatalogOnStockChange(draft);
+        stockOps.push({
+          id: product._id,
+          expectedStock: product.stock,
+          set: {
+            stock,
+            status,
+            catalogWebHidden: Boolean(draft.catalogWebHidden),
+            catalogSoldOutSince: draft.catalogSoldOutSince ?? null,
+          },
+        });
+      }
+      await commitStockSets(stockOps, session);
 
+      for (const raw of rawLines) {
+        const product = productById.get(raw.productId);
         lineItems.push({
           productId: product._id,
           sku: product.sku,
           name: product.size?.trim()
             ? `${product.name} · ${product.size.trim()}`
             : product.name,
-          qty,
-          unitPrice,
+          qty: raw.qty,
+          unitPrice: raw.unitPrice,
           metal: product.metal,
           metalOther: product.metalOther,
           unitCost: product.priceMayoreo,
         });
-        total += unitPrice * qty;
       }
 
       let paymentMix;

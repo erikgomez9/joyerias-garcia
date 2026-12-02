@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { PosProductConfirm } from "@/components/PosProductConfirm";
 import { formatMoney } from "@/lib/format";
 import { orderLinesTotal } from "@/lib/orderLabels";
@@ -10,7 +10,7 @@ import {
 } from "@/lib/orderPricing";
 import { productPrice } from "@/lib/format";
 import { posProductBlockReason } from "@/lib/productAvailability";
-import { findProductByScan } from "@/lib/posScan";
+import { findProductInIndex, indexProductsByScan } from "@/lib/posScan";
 import { uid } from "@/lib/inventoryCodes";
 import { productDisplayName } from "@/lib/productSize";
 import type { OrderLine, Product } from "@/types";
@@ -18,6 +18,72 @@ import ui from "@/components/ui.module.css";
 import styles from "./OrderLinesEditor.module.css";
 
 export type DraftOrderLine = OrderLine & { key: string };
+
+const PICK_LIMIT = 20;
+
+const OrderLineRow = memo(function OrderLineRow({
+  line,
+  disabled,
+  onChangeQty,
+  onChangePrice,
+  onRemove,
+}: {
+  line: DraftOrderLine;
+  disabled?: boolean;
+  onChangeQty: (key: string, qty: number) => void;
+  onChangePrice: (key: string, price: number) => void;
+  onRemove: (key: string) => void;
+}) {
+  return (
+    <li className={styles.line}>
+      <div className={styles.lineMain}>
+        <span className={styles.lineName}>{line.name}</span>
+        {line.sku && <span className={styles.lineSku}>{line.sku}</span>}
+      </div>
+      <div className={styles.lineControls}>
+        <label className={styles.qtyLabel}>
+          Cant.
+          <input
+            type="number"
+            min={1}
+            className={styles.qtyInput}
+            value={line.qty}
+            disabled={disabled}
+            onChange={(e) =>
+              onChangeQty(line.key, Math.max(1, parseInt(e.target.value, 10) || 1))
+            }
+          />
+        </label>
+        <label className={styles.priceLabel}>
+          P. unit.
+          <input
+            type="number"
+            min={0}
+            step="1"
+            className={styles.priceInput}
+            value={line.unitPrice}
+            disabled={disabled}
+            onChange={(e) =>
+              onChangePrice(line.key, parseFloat(e.target.value) || 0)
+            }
+          />
+        </label>
+        <span className={styles.lineSub}>
+          {formatMoney(line.unitPrice * line.qty)}
+        </span>
+        <button
+          type="button"
+          className={styles.removeBtn}
+          disabled={disabled}
+          aria-label="Quitar línea"
+          onClick={() => onRemove(line.key)}
+        >
+          ×
+        </button>
+      </div>
+    </li>
+  );
+});
 
 interface Props {
   lines: DraftOrderLine[];
@@ -35,8 +101,14 @@ export function OrderLinesEditor({
   const scanRef = useRef<HTMLInputElement>(null);
   const [scanQ, setScanQ] = useState("");
   const [scanMsg, setScanMsg] = useState("");
-  const [pickId, setPickId] = useState("");
+  const [pickQ, setPickQ] = useState("");
   const [confirmProduct, setConfirmProduct] = useState<Product | null>(null);
+  const linesRef = useRef(lines);
+  const productsRef = useRef(products);
+  const onChangeRef = useRef(onChange);
+  linesRef.current = lines;
+  productsRef.current = products;
+  onChangeRef.current = onChange;
   const [customName, setCustomName] = useState("");
   const [customPrice, setCustomPrice] = useState("");
 
@@ -44,9 +116,27 @@ export function OrderLinesEditor({
   const priceTier = priceTierForOrderLines(lines, products);
   const tierHint = orderPriceTierHint(lines, products);
 
-  function commitLines(next: DraftOrderLine[]) {
-    onChange(applyOrderPricing(next, products));
-  }
+  const scanIndex = useMemo(() => indexProductsByScan(products), [products]);
+
+  const pickMatches = useMemo(() => {
+    const term = pickQ.trim().toLowerCase();
+    if (!term) return [];
+    const matches: Product[] = [];
+    for (const product of products) {
+      if (product.stock <= 0 || product.status !== "disponible") continue;
+      const hay = `${product.name} ${product.sku} ${product.barcode ?? ""} ${
+        product.size ?? ""
+      }`.toLowerCase();
+      if (!hay.includes(term)) continue;
+      matches.push(product);
+      if (matches.length >= PICK_LIMIT) break;
+    }
+    return matches;
+  }, [pickQ, products]);
+
+  const commitLines = useCallback((next: DraftOrderLine[]) => {
+    onChangeRef.current(applyOrderPricing(next, productsRef.current));
+  }, []);
 
   useEffect(() => {
     if (!disabled) scanRef.current?.focus();
@@ -68,7 +158,7 @@ export function OrderLinesEditor({
   }
 
   function tryScan(code: string) {
-    const hit = findProductByScan(products, code);
+    const hit = findProductInIndex(scanIndex, code);
     if (!hit) {
       setScanMsg("Código no encontrado.");
       return;
@@ -113,12 +203,9 @@ export function OrderLinesEditor({
     scanRef.current?.focus();
   }
 
-  function addFromPickList() {
-    if (!pickId) return;
-    const p = products.find((x) => x.id === pickId);
-    if (!p) return;
-    openConfirm(p);
-    setPickId("");
+  function addFromSearch(product: Product) {
+    openConfirm(product);
+    setPickQ("");
   }
 
   function addCustom() {
@@ -138,17 +225,21 @@ export function OrderLinesEditor({
     setCustomPrice("");
   }
 
-  function updateLine(key: string, patch: Partial<DraftOrderLine>) {
-    commitLines(lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
-  }
+  const changeQty = useCallback((key: string, qty: number) => {
+    commitLines(
+      linesRef.current.map((l) => (l.key === key ? { ...l, qty } : l))
+    );
+  }, [commitLines]);
 
-  function removeLine(key: string) {
-    commitLines(lines.filter((l) => l.key !== key));
-  }
+  const changePrice = useCallback((key: string, unitPrice: number) => {
+    commitLines(
+      linesRef.current.map((l) => (l.key === key ? { ...l, unitPrice } : l))
+    );
+  }, [commitLines]);
 
-  const available = products.filter(
-    (p) => p.stock > 0 && p.status === "disponible"
-  );
+  const removeLine = useCallback((key: string) => {
+    commitLines(linesRef.current.filter((l) => l.key !== key));
+  }, [commitLines]);
 
   return (
     <div className={styles.editor}>
@@ -185,28 +276,45 @@ export function OrderLinesEditor({
         )}
       </div>
 
-      <div className={styles.addRow}>
-        <select
+      <div className={styles.searchBlock}>
+        <input
           className={ui.input}
-          value={pickId}
+          placeholder="Buscar por nombre o código (sin escáner)…"
+          value={pickQ}
           disabled={disabled}
-          onChange={(e) => setPickId(e.target.value)}
-        >
-          <option value="">Buscar en listado (sin escáner)…</option>
-          {available.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name} ({p.sku}) · {formatMoney(p.priceMenudeo)}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          className={`${ui.btn} ${ui.btnGhost}`}
-          disabled={disabled || !pickId}
-          onClick={addFromPickList}
-        >
-          Verificar
-        </button>
+          onChange={(e) => setPickQ(e.target.value)}
+          aria-label="Buscar pieza para el pedido"
+        />
+        {pickQ.trim() && (
+          <ul className={styles.pickList}>
+            {pickMatches.length === 0 ? (
+              <li className={styles.pickEmpty}>Ninguna pieza coincide.</li>
+            ) : (
+              pickMatches.map((product) => (
+                <li key={product.id}>
+                  <button
+                    type="button"
+                    className={styles.pickItem}
+                    disabled={disabled}
+                    onClick={() => addFromSearch(product)}
+                  >
+                    <span className={styles.pickName}>
+                      {productDisplayName(product)}
+                    </span>
+                    <span className={styles.pickMeta}>
+                      {product.sku} · {formatMoney(product.priceMenudeo)}
+                    </span>
+                  </button>
+                </li>
+              ))
+            )}
+          </ul>
+        )}
+        {pickQ.trim() && pickMatches.length >= PICK_LIMIT && (
+          <p className={styles.scanHint}>
+            Hay más coincidencias. Escribe un poco más para verlas.
+          </p>
+        )}
       </div>
 
       <details className={styles.conceptDetails}>
@@ -247,59 +355,14 @@ export function OrderLinesEditor({
       ) : (
         <ul className={styles.lines}>
           {lines.map((line) => (
-            <li key={line.key} className={styles.line}>
-              <div className={styles.lineMain}>
-                <span className={styles.lineName}>{line.name}</span>
-                {line.sku && (
-                  <span className={styles.lineSku}>{line.sku}</span>
-                )}
-              </div>
-              <div className={styles.lineControls}>
-                <label className={styles.qtyLabel}>
-                  Cant.
-                  <input
-                    type="number"
-                    min={1}
-                    className={styles.qtyInput}
-                    value={line.qty}
-                    disabled={disabled}
-                    onChange={(e) =>
-                      updateLine(line.key, {
-                        qty: Math.max(1, parseInt(e.target.value, 10) || 1),
-                      })
-                    }
-                  />
-                </label>
-                <label className={styles.priceLabel}>
-                  P. unit.
-                  <input
-                    type="number"
-                    min={0}
-                    step="1"
-                    className={styles.priceInput}
-                    value={line.unitPrice}
-                    disabled={disabled}
-                    onChange={(e) =>
-                      updateLine(line.key, {
-                        unitPrice: parseFloat(e.target.value) || 0,
-                      })
-                    }
-                  />
-                </label>
-                <span className={styles.lineSub}>
-                  {formatMoney(line.unitPrice * line.qty)}
-                </span>
-                <button
-                  type="button"
-                  className={styles.removeBtn}
-                  disabled={disabled}
-                  aria-label="Quitar línea"
-                  onClick={() => removeLine(line.key)}
-                >
-                  ×
-                </button>
-              </div>
-            </li>
+            <OrderLineRow
+              key={line.key}
+              line={line}
+              disabled={disabled}
+              onChangeQty={changeQty}
+              onChangePrice={changePrice}
+              onRemove={removeLine}
+            />
           ))}
         </ul>
       )}

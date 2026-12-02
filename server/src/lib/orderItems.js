@@ -1,5 +1,10 @@
+import mongoose from "mongoose";
 import { applyTierToOrderLines } from "./orderPricing.js";
-import { ProductModel } from "../models/Product.js";
+import {
+  commitStockSets,
+  loadProductsForIds,
+  sumQtyByProductId,
+} from "./stockBatch.js";
 
 export function itemsTotal(items) {
   return items.reduce((s, l) => s + l.unitPrice * l.qty, 0);
@@ -16,26 +21,50 @@ export async function buildItemsFromBody(rawItems) {
   if (!Array.isArray(rawItems) || rawItems.length === 0) {
     throw new Error("Agrega al menos una pieza o concepto al pedido.");
   }
-  const lines = [];
-  const productById = new Map();
 
+  const prepared = [];
+  const wantedIds = new Set();
   for (const raw of rawItems) {
     const qty = Math.floor(Number(raw.qty));
     if (qty < 1) throw new Error("Cantidad inválida en una línea.");
-    const productId = raw.productId || undefined;
-    let name = raw.name?.trim();
-    let unitPrice = Number(raw.unitPrice);
-    let sku;
+    const productId = raw.productId ? String(raw.productId) : undefined;
+    if (productId && !mongoose.isValidObjectId(productId)) {
+      throw new Error("Producto de inventario no encontrado.");
+    }
+    if (productId) wantedIds.add(productId);
+    prepared.push({ raw, qty, productId });
+  }
 
-    if (productId) {
-      const product = await ProductModel.findById(productId);
-      if (!product) throw new Error("Producto de inventario no encontrado.");
-      if (product.stock < qty) {
-        throw new Error(
-          `Stock insuficiente para «${product.name}» (hay ${product.stock}).`
-        );
-      }
-      productById.set(String(productId), product);
+  const products = await loadProductsForIds(wantedIds);
+  const productById = new Map(products.map((p) => [p._id.toString(), p]));
+  if (productById.size !== wantedIds.size) {
+    throw new Error("Producto de inventario no encontrado.");
+  }
+
+  const qtyByProduct = new Map();
+  for (const row of prepared) {
+    if (!row.productId) continue;
+    qtyByProduct.set(
+      row.productId,
+      (qtyByProduct.get(row.productId) ?? 0) + row.qty
+    );
+  }
+  for (const [id, qty] of qtyByProduct) {
+    const product = productById.get(id);
+    if (product.stock < qty) {
+      throw new Error(
+        `Stock insuficiente para «${product.name}» (hay ${product.stock}).`
+      );
+    }
+  }
+
+  const lines = [];
+  for (const row of prepared) {
+    let name = row.raw.name?.trim();
+    let unitPrice = Number(row.raw.unitPrice);
+    let sku;
+    if (row.productId) {
+      const product = productById.get(row.productId);
       name = product.name;
       sku = product.sku;
       unitPrice = product.priceMenudeo;
@@ -45,17 +74,49 @@ export async function buildItemsFromBody(rawItems) {
         throw new Error(`Precio inválido en «${name}».`);
       }
     }
-
     lines.push({
-      productId: productId || undefined,
+      productId: row.productId || undefined,
       sku,
       name,
-      qty,
+      qty: row.qty,
       unitPrice,
     });
   }
 
   return applyTierToOrderLines(lines, productById);
+}
+
+async function applyOrderStock(qtyByProduct, toSet, session) {
+  if (qtyByProduct.size === 0) return;
+
+  const run = async (activeSession) => {
+    const products = await loadProductsForIds(qtyByProduct.keys(), activeSession);
+    const ops = [];
+    for (const product of products) {
+      const qty = qtyByProduct.get(product._id.toString());
+      if (!qty) continue;
+      const set = toSet(product, qty);
+      if (!set) continue;
+      ops.push({
+        id: product._id,
+        expectedStock: product.stock,
+        set,
+      });
+    }
+    await commitStockSets(ops, activeSession);
+  };
+
+  if (session) {
+    await run(session);
+    return;
+  }
+
+  const owned = await mongoose.startSession();
+  try {
+    await owned.withTransaction(() => run(owned));
+  } finally {
+    owned.endSession();
+  }
 }
 
 export function orderLinesHoldInventory(items) {
@@ -75,21 +136,21 @@ export function orderShouldRestoreOnCancel(doc, prevStatus) {
 }
 
 /** Separa del stock disponible las piezas ligadas al pedido (encargo). */
-export async function reserveOrderInventoryLines(items) {
-  for (const line of items) {
-    if (!line.productId) continue;
-    const product = await ProductModel.findById(line.productId);
-    if (!product) continue;
-    const qty = line.qty ?? 1;
-    if (product.stock < qty) {
-      throw new Error(
-        `Stock insuficiente para el pedido «${product.name}» (hay ${product.stock}).`
-      );
-    }
-    product.stock -= qty;
-    if (product.stock === 0) product.status = "reservado";
-    await product.save();
-  }
+export async function reserveOrderInventoryLines(items, session) {
+  await applyOrderStock(
+    sumQtyByProductId(items),
+    (product, qty) => {
+      if (product.stock < qty) {
+        throw new Error(
+          `Stock insuficiente para el pedido «${product.name}» (hay ${product.stock}).`
+        );
+      }
+      const stock = product.stock - qty;
+      const status = stock === 0 ? "reservado" : product.status;
+      return { stock, status };
+    },
+    session
+  );
 }
 
 /** @deprecated alias */
@@ -112,15 +173,12 @@ export async function releaseOrderInventoryLines(
     if (!qtyByProduct.has(id)) qtyByProduct.set(id, 1);
   }
 
-  for (const [id, qty] of qtyByProduct) {
-    const product = await ProductModel.findById(id);
-    if (!product) continue;
-    product.stock += qty;
-    if (product.stock > 0 && product.status === "reservado") {
-      product.status = "disponible";
-    }
-    await product.save();
-  }
+  await applyOrderStock(qtyByProduct, (product, qty) => {
+    const stock = product.stock + qty;
+    const status =
+      stock > 0 && product.status === "reservado" ? "disponible" : product.status;
+    return { stock, status };
+  });
 }
 
 /** @deprecated alias */
@@ -137,20 +195,18 @@ export async function deliverOrderInventoryLines(
   if (legacyProductId && !lines.some((l) => l.productId?.toString() === legacyProductId.toString())) {
     lines.push({ productId: legacyProductId, qty: 1 });
   }
-  for (const line of lines) {
-    if (!line.productId) continue;
-    const product = await ProductModel.findById(line.productId);
-    if (!product) continue;
-    const qty = line.qty ?? 1;
+  await applyOrderStock(sumQtyByProductId(lines), (product, qty) => {
     if (inventoryHeld) {
-      if (product.stock === 0) product.status = "vendido";
-      else if (product.status === "reservado") product.status = "disponible";
-    } else {
-      product.stock = Math.max(0, product.stock - qty);
-      product.status = product.stock === 0 ? "vendido" : product.status;
+      let status = product.status;
+      if (product.stock === 0) status = "vendido";
+      else if (product.status === "reservado") status = "disponible";
+      if (status === product.status) return null;
+      return { stock: product.stock, status };
     }
-    await product.save();
-  }
+    const stock = Math.max(0, product.stock - qty);
+    const status = stock === 0 ? "vendido" : product.status;
+    return { stock, status };
+  });
 }
 
 /** @deprecated alias */

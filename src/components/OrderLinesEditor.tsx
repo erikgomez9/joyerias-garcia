@@ -1,5 +1,4 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { PosProductConfirm } from "@/components/PosProductConfirm";
 import { formatMoney } from "@/lib/format";
 import { orderLinesTotal } from "@/lib/orderLabels";
 import {
@@ -102,7 +101,6 @@ export function OrderLinesEditor({
   const [scanQ, setScanQ] = useState("");
   const [scanMsg, setScanMsg] = useState("");
   const [pickQ, setPickQ] = useState("");
-  const [confirmProduct, setConfirmProduct] = useState<Product | null>(null);
   const linesRef = useRef(lines);
   const productsRef = useRef(products);
   const onChangeRef = useRef(onChange);
@@ -146,15 +144,14 @@ export function OrderLinesEditor({
     return products.find((x) => x.id === p.id) ?? p;
   }
 
-  function openConfirm(raw: Product) {
+  function addNow(raw: Product) {
     const product = resolveProduct(raw);
     const block = posProductBlockReason(product);
     if (block) {
       setScanMsg(block);
       return;
     }
-    setScanMsg("");
-    setConfirmProduct(product);
+    addProductLine(product, 1);
   }
 
   function tryScan(code: string) {
@@ -163,7 +160,7 @@ export function OrderLinesEditor({
       setScanMsg("Código no encontrado.");
       return;
     }
-    openConfirm(hit);
+    addNow(hit);
     setScanQ("");
   }
 
@@ -204,7 +201,7 @@ export function OrderLinesEditor({
   }
 
   function addFromSearch(product: Product) {
-    openConfirm(product);
+    addNow(product);
     setPickQ("");
   }
 
@@ -260,7 +257,7 @@ export function OrderLinesEditor({
           aria-label="Escanear pieza para el pedido"
         />
         <p className={styles.scanHint}>
-          Igual que en punto de venta: escanea y confirma con la foto.
+          Escanea o busca: la pieza entra directo al pedido.
         </p>
         {scanMsg && (
           <p
@@ -379,19 +376,6 @@ export function OrderLinesEditor({
         <strong>{formatMoney(total)}</strong>
       </div>
 
-      {confirmProduct && (
-        <PosProductConfirm
-          product={confirmProduct}
-          title="¿Es esta joya para el pedido?"
-          subtitle="Revisa la foto antes de agregar al pedido."
-          confirmLabel="Agregar al pedido"
-          onClose={() => setConfirmProduct(null)}
-          onConfirm={(qty) => {
-            addProductLine(confirmProduct, qty);
-            setConfirmProduct(null);
-          }}
-        />
-      )}
     </div>
   );
 }

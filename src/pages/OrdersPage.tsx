@@ -781,8 +781,8 @@ export function OrdersPage() {
           <div className={`${styles.modal} ${styles.modalWide}`}>
             <h3>Agregar o quitar joyas del pedido</h3>
             <p className={styles.orderFormHint}>
-              Escanea, confirma con foto, o agrega conceptos. El total y
-              mayoreo se recalculan solos.
+              Escanea o busca la pieza: entra directo. También puedes agregar
+              conceptos. El total y el mayoreo se recalculan solos.
             </p>
             <OrderLinesEditor
               lines={editLines}

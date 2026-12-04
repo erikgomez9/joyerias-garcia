@@ -22,12 +22,14 @@ export function ProductThumb({ src, alt, size = "sm" }: Props) {
       >
         <img src={src} alt="" loading="lazy" />
       </button>
-      <ImageLightbox
-        src={src}
-        alt={alt}
-        open={zoom}
-        onClose={() => setZoom(false)}
-      />
+      {zoom && (
+        <ImageLightbox
+          src={src}
+          alt={alt}
+          open
+          onClose={() => setZoom(false)}
+        />
+      )}
     </>
   );
 }

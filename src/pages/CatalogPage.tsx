@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { StockBadge } from "@/components/StockBadge";
 import { ProductLabel } from "@/components/ProductLabel";
 import { ProductThumb } from "@/components/ProductThumb";
@@ -29,6 +29,8 @@ import {
 import type { Metal, Product, ProductInput, ProductStatus } from "@/types";
 import ui from "@/components/ui.module.css";
 import styles from "./Pages.module.css";
+
+const INVENTORY_PAGE_SIZE = 50;
 
 const STATUSES: ProductStatus[] = [
   "disponible",
@@ -77,6 +79,7 @@ export function CatalogPage() {
     inventorySource,
   } = usePos();
   const [q, setQ] = useState("");
+  const [visibleCount, setVisibleCount] = useState(INVENTORY_PAGE_SIZE);
   const [statusFilter, setStatusFilter] = useState<ProductStatusFilter>("todos");
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -123,8 +126,12 @@ export function CatalogPage() {
     });
   }, [products, q, statusFilter, categoryFilter]);
 
-  const hasActiveFilters =
-    statusFilter !== "todos" || categoryFilter !== null || q.trim() !== "";
+  useEffect(() => {
+    setVisibleCount(INVENTORY_PAGE_SIZE);
+  }, [q, statusFilter, categoryFilter]);
+
+  const visible = filtered.slice(0, visibleCount);
+  const hiddenCount = Math.max(0, filtered.length - visible.length);
 
   const totals = useMemo(() => {
     const pieces = products.reduce((s, p) => s + p.stock, 0);
@@ -360,11 +367,14 @@ export function CatalogPage() {
               </div>
             </div>
           )}
-          {hasActiveFilters && (
-            <p className={styles.catalogFilterHint}>
-              Mostrando {filtered.length} de {products.length} SKU
-            </p>
-          )}
+          <p className={styles.catalogFilterHint}>
+            Mostrando {Math.min(visibleCount, filtered.length)} de {filtered.length}{" "}
+            piezas
+            {filtered.length !== products.length
+              ? ` (${products.length} en inventario)`
+              : ""}
+            . El resto se carga al pedir más, para que la pantalla no se sature.
+          </p>
         </div>
       )}
 
@@ -400,7 +410,7 @@ export function CatalogPage() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((p) => (
+              {visible.map((p) => (
                 <tr
                   key={p.id}
                   className={isOutOfStock(p) ? styles.rowOutOfStock : undefined}
@@ -500,6 +510,22 @@ export function CatalogPage() {
               ))}
             </tbody>
           </table>
+          {hiddenCount > 0 && (
+            <div className={styles.rowActions} style={{ marginTop: "0.85rem" }}>
+              <button
+                type="button"
+                className={ui.btn}
+                onClick={() =>
+                  setVisibleCount((n) => n + INVENTORY_PAGE_SIZE)
+                }
+              >
+                Ver {Math.min(INVENTORY_PAGE_SIZE, hiddenCount)} más
+              </button>
+              <span className={styles.catalogFilterHint}>
+                Quedan {hiddenCount} sin dibujar.
+              </span>
+            </div>
+          )}
         </div>
       )}
 

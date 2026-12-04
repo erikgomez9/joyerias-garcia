@@ -230,19 +230,32 @@ export function PosProvider({ children }: { children: ReactNode }) {
   const [inventoryError, setInventoryError] = useState<string | null>(null);
   const [useMongo, setUseMongo] = useState(false);
 
+  const useMongoRef = useRef(false);
+  useMongoRef.current = useMongo;
+
   const refreshInventory = useCallback(async () => {
     setInventoryError(null);
-    const mongoUp = await isMongoApiAvailable();
-    if (mongoUp) {
+    if (!useMongoRef.current) setInventorySource("loading");
+
+    let lastError = "API no disponible. Usando inventario local del navegador.";
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0) {
+        setInventoryError(
+          "El servidor está despertando. La primera vez del día tarda un minuto."
+        );
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+      }
+      const mongoUp = await isMongoApiAvailable();
+      if (!mongoUp) continue;
       try {
         const [list, salesList, clientList, orderList, sellerList] =
           await Promise.all([
-          productsApi.list(),
-          salesApi.list(),
-          clientsApi.list(),
-          ordersApi.list(),
-          sellersApi.list(),
-        ]);
+            productsApi.list(),
+            salesApi.list(),
+            clientsApi.list(),
+            ordersApi.list(),
+            sellersApi.list(),
+          ]);
         setProducts(list);
         setSales(salesList);
         setClients(clientList);
@@ -250,14 +263,23 @@ export function PosProvider({ children }: { children: ReactNode }) {
         setSellers(sellerList);
         setUseMongo(true);
         setInventorySource("mongo");
+        setInventoryError(null);
         return;
       } catch (err) {
-        const msg =
+        lastError =
           err instanceof ApiError
             ? err.message
             : "No se pudo cargar inventario desde MongoDB.";
-        setInventoryError(msg);
+        setInventoryError(lastError);
       }
+    }
+
+    if (useMongoRef.current) {
+      setInventorySource("mongo");
+      setInventoryError(
+        "No se pudo reconectar. Los datos que ya estaban en pantalla se quedan."
+      );
+      return;
     }
 
     setUseMongo(false);
@@ -267,11 +289,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
     setSellers(loadLocalSellers());
     setClients([]);
     setOrders([]);
-    if (!mongoUp) {
-      setInventoryError(
-        "API no disponible. Usando inventario local del navegador."
-      );
-    }
+    setInventoryError(lastError);
   }, []);
 
   useEffect(() => {

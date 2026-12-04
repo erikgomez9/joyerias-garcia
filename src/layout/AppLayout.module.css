@@ -106,6 +106,13 @@
   text-align: center;
 }
 
+.wakeNote {
+  margin: 0.45rem 0 0;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
 .main {
   flex: 1;
   min-width: 0;

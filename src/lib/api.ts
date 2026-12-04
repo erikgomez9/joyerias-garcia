@@ -75,7 +75,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export async function isMongoApiAvailable(): Promise<boolean> {
   try {
-    const health = await request<{ ok: boolean; mongo: string }>("/health");
+    const signal =
+      typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
+        ? AbortSignal.timeout(60_000)
+        : undefined;
+    const health = await request<{ ok: boolean; mongo: string }>("/health", {
+      signal,
+    });
     return health.ok && health.mongo === "connected";
   } catch {
     return false;

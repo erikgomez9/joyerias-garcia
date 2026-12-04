@@ -18,13 +18,13 @@ const nav = [
 ];
 
 export function AppLayout() {
-  const { inventorySource } = usePos();
-  const pillLabel =
-    inventorySource === "loading"
-      ? "Conectando…"
-      : inventorySource === "mongo"
-        ? "MongoDB conectado"
-        : "Modo local";
+  const { inventorySource, inventoryError } = usePos();
+  const waking = inventorySource === "loading";
+  const pillLabel = waking
+    ? "Despertando…"
+    : inventorySource === "mongo"
+      ? "MongoDB conectado"
+      : "Modo local";
 
   return (
     <div className={styles.shell}>
@@ -52,6 +52,12 @@ export function AppLayout() {
         </nav>
         <div className={styles.sidebarFoot}>
           <span className={styles.pill}>{pillLabel}</span>
+          {waking && (
+            <p className={styles.wakeNote}>
+              {inventoryError ??
+                "Si nadie la usó en un rato, el servidor tarda un minuto en responder."}
+            </p>
+          )}
         </div>
       </aside>
       <main className={styles.main}>

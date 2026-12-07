@@ -26,6 +26,7 @@ export function OrderItemsTable({
 
   return (
     <div className={styles.wrap}>
+      <div className={styles.tableScroll}>
       <table className={styles.table}>
         <thead>
           <tr>
@@ -51,6 +52,7 @@ export function OrderItemsTable({
           ))}
         </tbody>
       </table>
+      </div>
       {showTotals && (
         <>
           <div className={styles.totals}>

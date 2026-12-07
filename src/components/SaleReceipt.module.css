@@ -16,6 +16,10 @@
   padding: 1.25rem;
   width: 100%;
   max-width: 420px;
+  max-height: min(90vh, 760px);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .toolbar {
@@ -62,6 +66,10 @@
   padding: 1.25rem 1rem;
   font-family: var(--font-ui);
   font-size: 0.85rem;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .brand {
@@ -196,6 +204,9 @@
     border: none;
     padding: 0;
     max-width: none;
+    max-height: none;
+    overflow: visible;
+    display: block;
     width: 80mm;
     background: none;
   }
@@ -216,6 +227,8 @@
   .ticket {
     border-radius: 0;
     box-shadow: none;
+    overflow: visible;
+    max-height: none;
     padding: 3mm 2mm;
     font-size: 11pt;
     font-weight: 600;

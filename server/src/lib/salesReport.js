@@ -140,7 +140,9 @@ function aggregateStarProducts(sales) {
       map.set(key, prev);
     }
   }
-  return [...map.values()].sort((a, b) => b.revenue - a.revenue || b.qty - a.qty);
+  return [...map.values()].sort(
+    (a, b) => b.qty - a.qty || b.revenue - a.revenue
+  );
 }
 
 export async function buildLiveSalesReport(period = "month") {

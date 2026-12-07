@@ -108,8 +108,7 @@ export function SalesReportPage() {
     }
   }
 
-  const maxStar =
-    report?.starProducts[0]?.revenue ?? 1;
+  const maxStar = report?.starProducts[0]?.qty ?? 1;
 
   return (
     <div className={styles.page}>
@@ -315,7 +314,7 @@ export function SalesReportPage() {
             <section className={styles.panel}>
               <h2 className={styles.panelTitle}>Productos estrella</h2>
               <p className={styles.panelDesc}>
-                Más vendidos en {SALES_PERIOD_LABELS[period].toLowerCase()}.
+                De mayor a menor cantidad de piezas.
               </p>
               {report.starProducts.length === 0 ? (
                 <p className={styles.muted}>Sin ventas con piezas en este periodo.</p>
@@ -337,7 +336,7 @@ export function SalesReportPage() {
                         <div
                           className={styles.starFill}
                           style={{
-                            width: `${(p.revenue / maxStar) * 100}%`,
+                            width: `${(p.qty / maxStar) * 100}%`,
                           }}
                         />
                       </div>

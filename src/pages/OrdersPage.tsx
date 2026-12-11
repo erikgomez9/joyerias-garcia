@@ -11,6 +11,11 @@ import { usePos } from "@/context/PosContext";
 import { orderLinesTotal } from "@/lib/orderLabels";
 import { formatMoney } from "@/lib/format";
 import {
+  normalizePaymentMix,
+  paymentMixTotal,
+  validatePaymentMix,
+} from "@/lib/paymentMix";
+import {
   ACTIVE_ORDER_STATUSES,
   ORDER_STATUS_FILTERS,
   ORDER_STATUS_LABELS,
@@ -24,11 +29,20 @@ import {
 import type {
   OrderInput,
   OrderLine,
+  OrderPaymentMethod,
   OrderRecord,
   OrderStatus,
+  PaymentMix,
 } from "@/types";
 import ui from "@/components/ui.module.css";
 import styles from "./Pages.module.css";
+
+const DEPOSIT_METHODS: OrderPaymentMethod[] = [
+  "efectivo",
+  "tarjeta",
+  "transferencia",
+  "mixto",
+];
 
 const STATUS_FILTER_CHIP_CLASS: Record<OrderStatusFilter, string> = {
   activos: styles.orderFilterActivos,
@@ -107,6 +121,12 @@ export function OrdersPage() {
   const [showEditItems, setShowEditItems] = useState(false);
   const [editLines, setEditLines] = useState<DraftOrderLine[]>([]);
   const [depositAmount, setDepositAmount] = useState("");
+  const [depositMethod, setDepositMethod] = useState<OrderPaymentMethod | "">(
+    ""
+  );
+  const [mixEfectivo, setMixEfectivo] = useState("");
+  const [mixTarjeta, setMixTarjeta] = useState("");
+  const [mixTransferencia, setMixTransferencia] = useState("");
   const [detailBusy, setDetailBusy] = useState(false);
   const [orderSeller, setOrderSeller] = useState("");
   const [newOrderSeller, setNewOrderSeller] = useState("");
@@ -297,6 +317,19 @@ export function OrdersPage() {
     }
   }
 
+  function parseAmount(raw: string): number {
+    const n = parseFloat(raw.trim().replace(",", "."));
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  function currentMix(): PaymentMix {
+    return {
+      efectivo: parseAmount(mixEfectivo),
+      tarjeta: parseAmount(mixTarjeta),
+      transferencia: parseAmount(mixTransferencia),
+    };
+  }
+
   async function submitDeposit(amountOverride?: number) {
     const order = selectedLive ?? selected;
     if (!order) return;
@@ -307,11 +340,33 @@ export function OrdersPage() {
       alert("Monto de abono inválido.");
       return;
     }
+    if (!depositMethod) {
+      alert("Elige la forma de pago de este abono.");
+      return;
+    }
+    let paymentMix: PaymentMix | undefined;
+    if (depositMethod === "mixto") {
+      const mix = currentMix();
+      const err = validatePaymentMix(mix, amount);
+      if (err) {
+        alert(err);
+        return;
+      }
+      paymentMix = normalizePaymentMix(mix);
+    }
     setDetailBusy(true);
     try {
-      const updated = await addOrderDeposit(order.id, amount);
+      const updated = await addOrderDeposit(
+        order.id,
+        amount,
+        depositMethod,
+        paymentMix
+      );
       setSelected(updated);
       setDepositAmount("");
+      setMixEfectivo("");
+      setMixTarjeta("");
+      setMixTransferencia("");
     } catch (err) {
       alert(err instanceof Error ? err.message : "No se pudo registrar abono.");
     } finally {
@@ -536,6 +591,85 @@ export function OrdersPage() {
                           </p>
                         ) : (
                           <>
+                            <p className={styles.orderPayLabel}>Forma de pago</p>
+                            <div className={styles.paySellerChips}>
+                              {DEPOSIT_METHODS.map((method) => (
+                                <button
+                                  key={method}
+                                  type="button"
+                                  className={`${styles.paySellerChip} ${
+                                    depositMethod === method
+                                      ? styles.paySellerChipActive
+                                      : ""
+                                  }`}
+                                  disabled={detailBusy}
+                                  onClick={() => setDepositMethod(method)}
+                                >
+                                  {method === "mixto"
+                                    ? "Mixto"
+                                    : method.charAt(0).toUpperCase() +
+                                      method.slice(1)}
+                                </button>
+                              ))}
+                            </div>
+                            {depositMethod === "mixto" ? (
+                              <div className={styles.orderMixBox}>
+                                <p className={styles.payMixHint}>
+                                  Reparte el abono entre al menos dos formas. La
+                                  suma debe coincidir con el monto.
+                                </p>
+                                <div className={styles.payMixFields}>
+                                  <label className={styles.payMixField}>
+                                    <span>Efectivo</span>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step="0.01"
+                                      className={ui.input}
+                                      value={mixEfectivo}
+                                      onChange={(e) =>
+                                        setMixEfectivo(e.target.value)
+                                      }
+                                      disabled={detailBusy}
+                                    />
+                                  </label>
+                                  <label className={styles.payMixField}>
+                                    <span>Tarjeta</span>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step="0.01"
+                                      className={ui.input}
+                                      value={mixTarjeta}
+                                      onChange={(e) =>
+                                        setMixTarjeta(e.target.value)
+                                      }
+                                      disabled={detailBusy}
+                                    />
+                                  </label>
+                                  <label className={styles.payMixField}>
+                                    <span>Transferencia</span>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step="0.01"
+                                      className={ui.input}
+                                      value={mixTransferencia}
+                                      onChange={(e) =>
+                                        setMixTransferencia(e.target.value)
+                                      }
+                                      disabled={detailBusy}
+                                    />
+                                  </label>
+                                </div>
+                                <p className={styles.payMixSum}>
+                                  Suma:{" "}
+                                  <strong>
+                                    {formatMoney(paymentMixTotal(currentMix()))}
+                                  </strong>
+                                </p>
+                              </div>
+                            ) : null}
                             <div className={styles.orderDepositRow}>
                               <input
                                 type="number"

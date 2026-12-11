@@ -34,6 +34,7 @@ import type {
   Client,
   ClientInput,
   OrderInput,
+  OrderPaymentMethod,
   OrderRecord,
   PaymentMix,
   Product,
@@ -150,7 +151,12 @@ interface PosState {
     id: string,
     patch: Parameters<typeof ordersApi.update>[1]
   ) => Promise<OrderRecord>;
-  addOrderDeposit: (id: string, amount: number) => Promise<OrderRecord>;
+  addOrderDeposit: (
+    id: string,
+    amount: number,
+    payment: OrderPaymentMethod,
+    paymentMix?: PaymentMix
+  ) => Promise<OrderRecord>;
 }
 
 const PosContext = createContext<PosState | null>(null);
@@ -684,9 +690,14 @@ export function PosProvider({ children }: { children: ReactNode }) {
   );
 
   const addOrderDeposit = useCallback(
-    async (id: string, amount: number) => {
+    async (
+      id: string,
+      amount: number,
+      payment: OrderPaymentMethod,
+      paymentMix?: PaymentMix
+    ) => {
       requireMongo();
-      const updated = await ordersApi.addDeposit(id, amount);
+      const updated = await ordersApi.addDeposit(id, amount, payment, paymentMix);
       setOrders((prev) =>
         prev.map((o) => (o.id === id ? updated : o))
       );

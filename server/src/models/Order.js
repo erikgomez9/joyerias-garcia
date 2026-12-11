@@ -1,9 +1,23 @@
 import mongoose from "mongoose";
 
+const orderPaymentMixSchema = new mongoose.Schema(
+  {
+    efectivo: { type: Number, min: 0 },
+    tarjeta: { type: Number, min: 0 },
+    transferencia: { type: Number, min: 0 },
+  },
+  { _id: false }
+);
+
 const orderPaymentSchema = new mongoose.Schema(
   {
     amount: { type: Number, required: true, min: 0 },
     paidAt: { type: Date, default: Date.now },
+    payment: {
+      type: String,
+      enum: ["efectivo", "tarjeta", "transferencia", "mixto"],
+    },
+    paymentMix: { type: orderPaymentMixSchema },
   },
   { _id: false }
 );
@@ -76,13 +90,29 @@ function mapItems(items) {
   }));
 }
 
+function mapPaymentMix(mix) {
+  if (!mix) return undefined;
+  const out = {};
+  if (Number(mix.efectivo) > 0) out.efectivo = Number(mix.efectivo);
+  if (Number(mix.tarjeta) > 0) out.tarjeta = Number(mix.tarjeta);
+  if (Number(mix.transferencia) > 0) {
+    out.transferencia = Number(mix.transferencia);
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function mapPayments(doc) {
   const raw = doc.payments ?? [];
   if (raw.length > 0) {
-    return raw.map((p) => ({
-      amount: p.amount,
-      paidAt: toIso(p.paidAt) ?? new Date().toISOString(),
-    }));
+    return raw.map((p) => {
+      const paymentMix = mapPaymentMix(p.paymentMix);
+      return {
+        amount: p.amount,
+        paidAt: toIso(p.paidAt) ?? new Date().toISOString(),
+        ...(p.payment ? { payment: p.payment } : {}),
+        ...(paymentMix ? { paymentMix } : {}),
+      };
+    });
   }
   if (doc.depositPaid > 0) {
     return [

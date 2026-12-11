@@ -1501,11 +1501,22 @@
   font-weight: 600;
 }
 
+.orderPayLabel {
+  margin: 0 0 0.4rem;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.orderMixBox {
+  margin: 0.75rem 0;
+}
+
 .orderDepositRow {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
+  margin-top: 0.75rem;
 }
 
 .orderDepositRow input {

@@ -216,9 +216,17 @@ export interface OrderLine {
   unitPrice: number;
 }
 
+export type OrderPaymentMethod =
+  | "efectivo"
+  | "tarjeta"
+  | "transferencia"
+  | "mixto";
+
 export interface OrderPayment {
   amount: number;
   paidAt: string;
+  payment?: OrderPaymentMethod;
+  paymentMix?: PaymentMix;
 }
 
 export interface OrderRecord {

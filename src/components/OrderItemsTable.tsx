@@ -1,7 +1,18 @@
 import { formatMoney, formatDate } from "@/lib/format";
+import { formatPaymentMix } from "@/lib/paymentMix";
 import { orderLinesTotal } from "@/lib/orderLabels";
 import type { OrderLine, OrderPayment } from "@/types";
 import styles from "./OrderItemsTable.module.css";
+
+function paymentMethodLabel(payment: OrderPayment): string {
+  if (!payment.payment) return "";
+  if (payment.payment === "mixto") {
+    return payment.paymentMix
+      ? `Mixto (${formatPaymentMix(payment.paymentMix)})`
+      : "Mixto";
+  }
+  return payment.payment.charAt(0).toUpperCase() + payment.payment.slice(1);
+}
 
 interface Props {
   items: OrderLine[];
@@ -76,16 +87,22 @@ export function OrderItemsTable({
             <div className={styles.paymentsBlock}>
               <h4 className={styles.paymentsTitle}>Historial de abonos</h4>
               <ul className={styles.paymentsList}>
-                {payments.map((p, i) => (
+                {payments.map((p, i) => {
+                  const method = paymentMethodLabel(p);
+                  return (
                   <li key={`${p.paidAt}-${i}`} className={styles.paymentItem}>
                     <span className={styles.paymentAmount}>
                       +{formatMoney(p.amount)}
                     </span>
+                    {method ? (
+                      <span className={styles.paymentMethod}>{method}</span>
+                    ) : null}
                     <span className={styles.paymentDate}>
                       {formatDate(p.paidAt)}
                     </span>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             </div>
           )}

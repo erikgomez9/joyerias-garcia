@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { validatePaymentMix } from "../lib/paymentMix.js";
 import { generateOrderCode } from "../lib/orderCodes.js";
 import { createSaleFromOrder } from "../lib/orderSale.js";
 import {
@@ -248,9 +249,34 @@ ordersRouter.post("/:id/deposit", async (req, res, next) => {
       });
       return;
     }
+    const payment = req.body?.payment;
+    const validPay = ["efectivo", "tarjeta", "transferencia", "mixto"];
+    if (!validPay.includes(payment)) {
+      res.status(400).json({ error: "Elige la forma de pago de este abono." });
+      return;
+    }
+    let paymentMix;
+    if (payment === "mixto") {
+      try {
+        paymentMix = validatePaymentMix(req.body?.paymentMix, amount);
+      } catch (err) {
+        const msg =
+          err.message ===
+          "La suma del pago mixto debe igualar el total del ticket."
+            ? "La suma del pago mixto debe igualar el monto del abono."
+            : err.message;
+        res.status(400).json({ error: msg });
+        return;
+      }
+    }
     doc.depositPaid = nextDeposit;
     doc.payments = doc.payments ?? [];
-    doc.payments.push({ amount, paidAt: new Date() });
+    doc.payments.push({
+      amount,
+      paidAt: new Date(),
+      payment,
+      ...(paymentMix ? { paymentMix } : {}),
+    });
     await doc.save();
     res.json(docToOrder(doc));
   } catch (err) {

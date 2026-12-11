@@ -4,6 +4,7 @@ import type {
   Client,
   ClientInput,
   OrderInput,
+  OrderPaymentMethod,
   OrderRecord,
   PaymentMix,
   Product,
@@ -190,10 +191,15 @@ export const ordersApi = {
     });
   },
 
-  addDeposit(id: string, amount: number): Promise<OrderRecord> {
+  addDeposit(
+    id: string,
+    amount: number,
+    payment: OrderPaymentMethod,
+    paymentMix?: PaymentMix
+  ): Promise<OrderRecord> {
     return request<OrderRecord>(`/orders/${id}/deposit`, {
       method: "POST",
-      body: JSON.stringify({ amount }),
+      body: JSON.stringify({ amount, payment, paymentMix }),
     });
   },
 };

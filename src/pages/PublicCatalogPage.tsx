@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ImageLightbox } from "@/components/ImageLightbox";
 import { catalogWebApi, ApiError } from "@/lib/api";
@@ -246,23 +246,36 @@ function MaterialCatalogSection({
   onZoom: (item: PublicCatalogItem) => void;
 }) {
   const [activeCategory, setActiveCategory] = useState<string>("all");
+  const chipsRef = useRef<HTMLDivElement>(null);
+  const pendingScroll = useRef<string | null>(null);
 
   const visibleCategories = useMemo(() => {
     if (activeCategory === "all") return block.categories;
     return block.categories.filter((c) => c.category === activeCategory);
   }, [block.categories, activeCategory]);
 
-  function scrollToCategory(category: string) {
-    window.requestAnimationFrame(() => {
-      document
-        .getElementById(categoryAnchorId(block.material, category))
-        ?.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-  }
+  useEffect(() => {
+    const root = chipsRef.current;
+    if (!root) return;
+    const active = root.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!active) return;
+    const left =
+      active.offsetLeft - root.clientWidth / 2 + active.clientWidth / 2;
+    root.scrollTo({ left: Math.max(0, left), behavior: "smooth" });
+  }, [activeCategory]);
+
+  useEffect(() => {
+    const category = pendingScroll.current;
+    if (!category || category !== activeCategory) return;
+    pendingScroll.current = null;
+    document
+      .getElementById(categoryAnchorId(block.material, category))
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [activeCategory, block.material]);
 
   function selectCategory(next: string) {
+    if (next !== "all") pendingScroll.current = next;
     setActiveCategory(next);
-    if (next !== "all") scrollToCategory(next);
   }
 
   const categoryNav =
@@ -271,12 +284,16 @@ function MaterialCatalogSection({
         className={styles.materialCategoryNav}
         aria-label={`Categorías en catálogo ${block.material}`}
       >
-        <div className={styles.materialCategoryChips} role="tablist">
+        <div
+          ref={chipsRef}
+          className={styles.materialCategoryChips}
+          role="tablist"
+        >
           <button
             type="button"
             role="tab"
             aria-selected={activeCategory === "all"}
-            className={`${styles.chip} ${activeCategory === "all" ? styles.chipActive : ""}`}
+              className={`${styles.chip} ${styles.categoryChip} ${activeCategory === "all" ? styles.chipActive : ""}`}
             onClick={() => selectCategory("all")}
           >
             Todas
@@ -287,7 +304,7 @@ function MaterialCatalogSection({
               type="button"
               role="tab"
               aria-selected={activeCategory === category}
-              className={`${styles.chip} ${activeCategory === category ? styles.chipActive : ""}`}
+              className={`${styles.chip} ${styles.categoryChip} ${activeCategory === category ? styles.chipActive : ""}`}
               onClick={() => selectCategory(category)}
             >
               {category}
@@ -323,8 +340,8 @@ function MaterialCatalogSection({
           {block.categories.length} categoría
           {block.categories.length === 1 ? "" : "s"}
         </p>
-        {categoryNav}
       </header>
+      {categoryNav}
 
       {visibleCategories.map(({ category, items }) => (
         <section
@@ -337,7 +354,10 @@ function MaterialCatalogSection({
             id={`cat-${categoryAnchorId(block.material, category)}`}
             className={styles.subCategoryTitle}
           >
-            {category}
+            <span>{category}</span>
+            <span className={styles.subCategoryCount}>
+              {items.length} pieza{items.length === 1 ? "" : "s"}
+            </span>
           </h3>
           <ul className={styles.grid}>
             {items.map((item) => (
@@ -564,7 +584,11 @@ export function PublicCatalogPage({ showPrices }: Props) {
   }
 
   return (
-    <div className={styles.page}>
+    <div
+      className={`${styles.page} ${
+        !singleMaterial && materials.length > 0 ? styles.pageWithMaterialNav : ""
+      }`}
+    >
       <header className={styles.header}>
         <CatalogBrand
           title={data.title}

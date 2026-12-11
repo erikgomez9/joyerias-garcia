@@ -1,7 +1,12 @@
 .page {
+  --catalog-stick-top: 0px;
   min-height: 100vh;
   background: var(--bg-root);
   color: var(--text);
+}
+
+.pageWithMaterialNav {
+  --catalog-stick-top: 4.35rem;
 }
 
 .header {
@@ -466,16 +471,48 @@
 }
 
 .materialCategoryNav {
-  margin-top: 0.85rem;
-  padding-top: 0.65rem;
-  border-top: 1px solid var(--border);
+  position: sticky;
+  top: var(--catalog-stick-top);
+  z-index: 18;
+  padding: 0.65rem 0.85rem;
+  background: rgba(12, 12, 14, 0.96);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid rgba(201, 162, 77, 0.4);
 }
 
 .materialCategoryChips {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
+  flex-wrap: nowrap;
+  gap: 0.55rem;
   justify-content: flex-start;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.materialCategoryChips::-webkit-scrollbar {
+  display: none;
+}
+
+.categoryChip {
+  flex: 0 0 auto;
+  padding: 0.62rem 1.05rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text);
+  background: #24242c;
+  border-color: rgba(201, 162, 77, 0.55);
+}
+
+.categoryChip:hover {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.categoryChip.chipActive {
+  background: var(--gold);
+  color: #1a1508;
+  border-color: var(--gold);
 }
 
 .chipCount {
@@ -486,20 +523,38 @@
 }
 
 .categoryBlock {
-  scroll-margin-top: 4.75rem;
+  scroll-margin-top: calc(var(--catalog-stick-top) + 4.75rem);
   padding-top: 0.35rem;
 }
 
 .subCategoryTitle {
-  padding: 0.85rem 1rem 0.4rem;
-  margin: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0.85rem 1rem 0.15rem;
+  padding: 0.7rem 0.95rem;
   text-align: left;
-  font-family: var(--font-ui);
+  font-family: var(--font-display);
   font-weight: 600;
-  font-size: 0.95rem;
-  color: var(--text);
-  letter-spacing: 0.04em;
+  font-size: clamp(1.15rem, 3.2vw, 1.45rem);
+  color: var(--gold);
+  letter-spacing: 0.06em;
   text-transform: uppercase;
+  background: rgba(201, 162, 77, 0.14);
+  border: 1px solid rgba(201, 162, 77, 0.45);
+  border-left: 5px solid var(--gold);
+  border-radius: 8px;
+}
+
+.subCategoryCount {
+  flex-shrink: 0;
+  font-family: var(--font-ui);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text);
+  text-transform: none;
 }
 
 .backCatalogLink {

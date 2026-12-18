@@ -273,7 +273,9 @@ export function SalesPage() {
                     ref={(el) => {
                       saleCardRefs.current[s.id] = el;
                     }}
-                    className={styles.saleCard}
+                    className={`${styles.saleCard} ${
+                      s.discount?.kind ? styles.saleCardDiscount : ""
+                    }`}
                   >
                     <div className={styles.saleCardTop}>
                       <time className={styles.saleCardDate} dateTime={s.at}>
@@ -314,6 +316,18 @@ export function SalesPage() {
                       {priceTier && (
                         <span className={ui.badge} title="Lista de precios del ticket">
                           {priceTierLabel(priceTier)}
+                        </span>
+                      )}
+                      {s.discount?.kind && (
+                        <span
+                          className={`${styles.saleOriginBadge} ${styles.saleDiscountBadge}`}
+                          title="Esta venta se cobró con descuento"
+                        >
+                          {s.discount.kind === "ticket"
+                            ? `Descuento ${s.discount.percent}%`
+                            : s.discount.kind === "mixto"
+                              ? `Descuento pieza + ${s.discount.percent}%`
+                              : "Descuento"}
                         </span>
                       )}
                       <span className={styles.saleCardPieces}>

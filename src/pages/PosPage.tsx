@@ -1,12 +1,15 @@
 import { Link } from "react-router-dom";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { PosCheckoutReview } from "@/components/PosCheckoutReview";
+import { PosDiscountDialog } from "@/components/PosDiscountDialog";
 import { ProductThumb } from "@/components/ProductThumb";
 import { SaleReceipt } from "@/components/SaleReceipt";
 import { usePos } from "@/context/PosContext";
-import { formatMoney, productPrice } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 import {
+  cartHasDiscount,
   cartTotal,
+  lineUnitPrice,
   priceTierForCart,
   priceTierHint,
   priceTierLabel,
@@ -88,6 +91,9 @@ export function PosPage() {
     setQty,
     removeLine,
     clearCart,
+    ticketDiscountPercent,
+    setTicketDiscountPercent,
+    setLineCustomPrice,
     checkout,
     refreshProductsQuiet,
     sellers,
@@ -110,6 +116,7 @@ export function PosPage() {
   const [scanMsg, setScanMsg] = useState("");
   const [showCatalog, setShowCatalog] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [discountOpen, setDiscountOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const categories = useMemo(() => {
@@ -138,11 +145,22 @@ export function PosPage() {
   }, [products, q, cat]);
 
   const priceTier = useMemo(() => priceTierForCart(cart), [cart]);
-  const total = useMemo(() => cartTotal(cart), [cart]);
-  const tierHint = useMemo(
-    () => priceTierHint(cart, priceTier),
-    [cart, priceTier]
+  const total = useMemo(
+    () => cartTotal(cart, ticketDiscountPercent),
+    [cart, ticketDiscountPercent]
   );
+  const discounted = cartHasDiscount(cart, ticketDiscountPercent);
+  const tierHint = useMemo(() => {
+    const piece = cart.some((line) => line.customPrice != null);
+    if (piece && ticketDiscountPercent > 0) {
+      return `Descuento: piezas con precio especial y ${ticketDiscountPercent}% en el ticket.`;
+    }
+    if (ticketDiscountPercent > 0) {
+      return `Descuento del ${ticketDiscountPercent}% sobre el ticket.`;
+    }
+    if (piece) return "Descuento: hay piezas con precio especial.";
+    return priceTierHint(cart, priceTier);
+  }, [cart, priceTier, ticketDiscountPercent]);
 
   const productsById = useMemo(() => {
     return new Map(products.map((p) => [p.id, p]));
@@ -287,8 +305,14 @@ export function PosPage() {
                     </div>
                     <div className={styles.cartLineMeta}>
                       {line.product.sku} ·{" "}
-                      {formatMoney(productPrice(line.product, priceTier))} c/u
-                      ({priceTierLabel(priceTier)})
+                      {formatMoney(lineUnitPrice(line, cart))} c/u
+                      (
+                      {line.customPrice != null
+                        ? "Descuento"
+                        : priceTier === "mayoreo"
+                          ? "Mayoreo"
+                          : "Menudeo"}
+                      )
                     </div>
                   </div>
                   <div className={styles.qtyRow}>
@@ -324,9 +348,25 @@ export function PosPage() {
               ))}
             </div>
             <p className={styles.cartHint}>{tierHint}</p>
+            <button
+              type="button"
+              className={`${ui.btn} ${styles.discountBtn} ${
+                discounted ? styles.discountBtnActive : ""
+              }`}
+              disabled={cart.length === 0}
+              onClick={() => setDiscountOpen(true)}
+            >
+              Descuento
+            </button>
             <div className={styles.cartTotal}>
               <span className={styles.cartTotalLabel}>
-                Total ({priceTierLabel(priceTier)})
+                Total (
+                {discounted
+                  ? ticketDiscountPercent > 0
+                    ? `Con descuento ${ticketDiscountPercent}%`
+                    : "Con descuento"
+                  : priceTierLabel(priceTier)}
+                )
               </span>
               <span className={styles.cartTotalValue}>{formatMoney(total)}</span>
             </div>
@@ -357,9 +397,24 @@ export function PosPage() {
         </aside>
       </div>
 
+      {discountOpen && (
+        <PosDiscountDialog
+          lines={cart}
+          ticketPercent={ticketDiscountPercent}
+          onClose={() => setDiscountOpen(false)}
+          onSetPiece={setLineCustomPrice}
+          onSetTicket={setTicketDiscountPercent}
+          onClear={() => {
+            setTicketDiscountPercent(0);
+            for (const line of cart) setLineCustomPrice(line.product.id, null);
+          }}
+        />
+      )}
+
       {reviewOpen && (
         <PosCheckoutReview
           lines={cart}
+          ticketPercent={ticketDiscountPercent}
           onBack={() => setReviewOpen(false)}
           onContinue={() => {
             setReviewOpen(false);

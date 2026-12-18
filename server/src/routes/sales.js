@@ -2,7 +2,6 @@ import { Router } from "express";
 import mongoose from "mongoose";
 import { assertSellableAtPos } from "../lib/productAvailability.js";
 import { validatePaymentMix } from "../lib/paymentMix.js";
-import { priceTierForSaleLines } from "../lib/salePricing.js";
 import { commitStockSets, loadProductsForIds } from "../lib/stockBatch.js";
 import { touchWebCatalogOnStockChange } from "../lib/webCatalog.js";
 import { SaleModel, docToSale } from "../models/Sale.js";
@@ -56,12 +55,11 @@ salesRouter.post("/checkout", async (req, res, next) => {
         const productId = raw.productId ? String(raw.productId) : "";
         const qty = Math.floor(Number(raw.qty));
         const unitPrice = Number(raw.unitPrice);
-        if (!mongoose.isValidObjectId(productId) || qty < 1 || unitPrice < 0) {
+        if (!mongoose.isValidObjectId(productId) || qty < 1 || !Number.isFinite(unitPrice) || unitPrice < 0) {
           throw new Error("Línea de venta inválida.");
         }
         rawLines.push({ productId, qty, unitPrice });
         qtyByProduct.set(productId, (qtyByProduct.get(productId) ?? 0) + qty);
-        total += unitPrice * qty;
       }
 
       const products = await loadProductsForIds(qtyByProduct.keys(), session);
@@ -73,6 +71,63 @@ salesRouter.post("/checkout", async (req, res, next) => {
           throw new Error(`Producto no encontrado: ${id}`);
         }
       }
+
+      let listMenudeo = 0;
+      for (const raw of rawLines) {
+        const product = productById.get(raw.productId);
+        listMenudeo += Number(product.priceMenudeo) * raw.qty;
+      }
+      const forceMayoreo = listMenudeo >= 500;
+      const discountBody = body.discount;
+      const discountKind = discountBody?.kind;
+      let ticketPercent = Number(discountBody?.percent);
+      if (!Number.isFinite(ticketPercent) || ticketPercent <= 0) ticketPercent = 0;
+      if (ticketPercent > 100) {
+        throw new Error("El porcentaje de descuento no puede ser mayor a 100.");
+      }
+      const allowsPiecePrice =
+        discountKind === "pieza" || discountKind === "mixto";
+      const allowsTicketPercent =
+        discountKind === "ticket" || discountKind === "mixto";
+      if (ticketPercent > 0 && !allowsTicketPercent) {
+        throw new Error("El descuento del ticket no es válido.");
+      }
+      let anyCustom = false;
+      for (const raw of rawLines) {
+        const product = productById.get(raw.productId);
+        const menudeo = Number(product.priceMenudeo);
+        const mayoreo = Number(product.priceMayoreo);
+        const isMayoreo = Math.abs(raw.unitPrice - mayoreo) < 0.02;
+        const isMenudeo = Math.abs(raw.unitPrice - menudeo) < 0.02;
+        if (isMayoreo || (!forceMayoreo && isMenudeo)) {
+          raw.unitPrice = isMayoreo ? mayoreo : menudeo;
+        } else if (allowsPiecePrice && raw.unitPrice >= 0) {
+          raw.unitPrice = Math.round(raw.unitPrice * 100) / 100;
+          anyCustom = true;
+        } else if (forceMayoreo) {
+          throw new Error(`${product.name}: este ticket ya se cobra a mayoreo.`);
+        } else {
+          throw new Error(
+            `${product.name}: el precio debe ser de menudeo o de mayoreo.`
+          );
+        }
+        total += raw.unitPrice * raw.qty;
+      }
+      if (ticketPercent > 0) {
+        total = Math.round(total * (1 - ticketPercent / 100) * 100) / 100;
+      }
+      const pieceDiscount = anyCustom || allowsPiecePrice;
+      const discount =
+        pieceDiscount || ticketPercent > 0
+          ? {
+              kind: pieceDiscount && ticketPercent > 0
+                ? "mixto"
+                : pieceDiscount
+                  ? "pieza"
+                  : "ticket",
+              ...(ticketPercent > 0 ? { percent: ticketPercent } : {}),
+            }
+          : undefined;
 
       const stockOps = [];
       for (const [id, qty] of qtyByProduct) {
@@ -120,7 +175,7 @@ salesRouter.post("/checkout", async (req, res, next) => {
         paymentMix = validatePaymentMix(body.paymentMix, total);
       }
 
-      const priceTier = priceTierForSaleLines(lineItems, productById);
+      const priceTier = forceMayoreo ? "mayoreo" : "menudeo";
 
       const sellerName = body.seller?.trim() || "";
       const activeSellers = await SellerModel.find({ active: true })
@@ -146,6 +201,7 @@ salesRouter.post("/checkout", async (req, res, next) => {
             seller,
             items: lineItems,
             priceTier,
+            ...(discount ? { discount } : {}),
           },
         ],
         { session }

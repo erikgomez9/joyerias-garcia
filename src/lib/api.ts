@@ -130,6 +130,7 @@ export const salesApi = {
     paymentMix?: PaymentMix;
     seller?: string;
     priceTier?: SaleRecord["priceTier"];
+    discount?: SaleRecord["discount"];
     items: {
       productId: string;
       qty: number;

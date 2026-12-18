@@ -63,6 +63,18 @@ export function SaleReceipt({ sale, onClose }: Props) {
               Venta: <strong>{priceTierLabel(tier)}</strong>
             </div>
           ) : null}
+          {sale.discount?.kind ? (
+            <div className={styles.meta}>
+              Descuento:{" "}
+              <strong>
+                {sale.discount.kind === "pieza"
+                  ? "precio especial"
+                  : sale.discount.kind === "ticket"
+                    ? `${sale.discount.percent}% en el ticket`
+                    : `precio especial + ${sale.discount.percent}%`}
+              </strong>
+            </div>
+          ) : null}
           <hr className={styles.rule} />
           <ul className={styles.lines}>
             {sale.items.map((item, i) => {

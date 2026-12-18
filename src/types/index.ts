@@ -181,6 +181,14 @@ export interface ProductInput {
 export interface CartLine {
   product: Product;
   qty: number;
+  /** Precio especial de esta pieza, puesto con Descuento. */
+  customPrice?: number;
+}
+
+export interface SaleDiscount {
+  kind: "pieza" | "ticket" | "mixto";
+  /** Porcentaje sobre la cuenta, si el descuento es de ticket. */
+  percent?: number;
 }
 
 export interface Client {
@@ -314,4 +322,6 @@ export interface SaleRecord {
   warrantyCaseId?: string;
   /** Lista de precios aplicada al ticket (POS / pedido). */
   priceTier?: SalePriceTier;
+  /** Descuento autorizado en punto de venta. */
+  discount?: SaleDiscount;
 }

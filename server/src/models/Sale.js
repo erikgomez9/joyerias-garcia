@@ -61,6 +61,13 @@ const saleSchema = new mongoose.Schema(
       type: String,
       enum: ["mayoreo", "menudeo"],
     },
+    discount: {
+      kind: {
+        type: String,
+        enum: ["pieza", "ticket", "mixto"],
+      },
+      percent: { type: Number, min: 0, max: 100 },
+    },
   },
   { timestamps: true }
 );
@@ -99,6 +106,14 @@ export function docToSale(doc) {
     originalSaleId: doc.originalSaleId?.toString(),
     warrantyCaseId: doc.warrantyCaseId?.toString(),
     priceTier: doc.priceTier,
+    discount: doc.discount?.kind
+      ? {
+          kind: doc.discount.kind,
+          ...(doc.discount.percent > 0
+            ? { percent: doc.discount.percent }
+            : {}),
+        }
+      : undefined,
     items: doc.items.map((i) => ({
       productId: i.productId?.toString(),
       name: i.name,

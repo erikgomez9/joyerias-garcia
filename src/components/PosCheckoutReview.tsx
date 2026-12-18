@@ -1,7 +1,9 @@
-import { formatMoney, productPrice } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 import { productDisplayName } from "@/lib/productSize";
 import {
+  cartHasDiscount,
   cartTotal,
+  lineUnitPrice,
   priceTierForCart,
   priceTierHint,
   priceTierLabel,
@@ -12,14 +14,29 @@ import styles from "./PosCheckoutReview.module.css";
 
 interface Props {
   lines: CartLine[];
+  ticketPercent?: number;
   onBack: () => void;
   onContinue: () => void;
 }
 
-export function PosCheckoutReview({ lines, onBack, onContinue }: Props) {
+export function PosCheckoutReview({
+  lines,
+  ticketPercent = 0,
+  onBack,
+  onContinue,
+}: Props) {
   const tier = priceTierForCart(lines);
-  const total = cartTotal(lines);
-  const hint = priceTierHint(lines, tier);
+  const total = cartTotal(lines, ticketPercent);
+  const piece = lines.some((line) => line.customPrice != null);
+  const hint =
+    piece && ticketPercent > 0
+      ? `Descuento: piezas con precio especial y ${ticketPercent}% en el ticket.`
+      : ticketPercent > 0
+        ? `Descuento del ${ticketPercent}% sobre el ticket.`
+        : piece
+          ? "Descuento: hay piezas con precio especial."
+          : priceTierHint(lines, tier);
+  const discounted = cartHasDiscount(lines, ticketPercent);
 
   return (
     <div
@@ -47,11 +64,12 @@ export function PosCheckoutReview({ lines, onBack, onContinue }: Props) {
                 </div>
                 <div className={styles.lineMeta}>
                   {line.product.sku} · {line.qty} pza(s) ·{" "}
-                  {formatMoney(productPrice(line.product, tier))} c/u
+                  {formatMoney(lineUnitPrice(line, lines))} c/u
+                  {line.customPrice != null ? " · Descuento" : ""}
                 </div>
               </div>
               <div className={styles.lineAmt}>
-                {formatMoney(productPrice(line.product, tier) * line.qty)}
+                {formatMoney(lineUnitPrice(line, lines) * line.qty)}
               </div>
             </li>
           ))}
@@ -59,7 +77,15 @@ export function PosCheckoutReview({ lines, onBack, onContinue }: Props) {
 
         <p className={styles.hint}>{hint}</p>
         <div className={styles.totalRow}>
-          <span>Total ({priceTierLabel(tier)})</span>
+          <span>
+            Total (
+            {discounted
+              ? ticketPercent > 0
+                ? `Con descuento ${ticketPercent}%`
+                : "Con descuento"
+              : priceTierLabel(tier)}
+            )
+          </span>
           <strong>{formatMoney(total)}</strong>
         </div>
 

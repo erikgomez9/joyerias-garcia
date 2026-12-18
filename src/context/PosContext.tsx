@@ -22,13 +22,16 @@ import {
 import { generateSku, uid } from "@/lib/inventoryCodes";
 import { applyInventoryModeRules } from "@/lib/inventoryMode";
 import { normalizeMetalFields } from "@/lib/materials";
-import { productPrice } from "@/lib/format";
 import {
   normalizePaymentMix,
   validatePaymentMix,
 } from "@/lib/paymentMix";
 import { productDisplayName } from "@/lib/productSize";
-import { cartTotal, priceTierForCart } from "@/lib/salePricing";
+import {
+  cartTotal,
+  lineUnitPrice,
+  priceTierForCart,
+} from "@/lib/salePricing";
 import type {
   CartLine,
   Client,
@@ -127,6 +130,10 @@ interface PosState {
   setQty: (productId: string, qty: number) => void;
   removeLine: (productId: string) => void;
   clearCart: () => void;
+  /** Descuento porcentual sobre toda la cuenta. 0 = ninguno. */
+  ticketDiscountPercent: number;
+  setTicketDiscountPercent: (percent: number) => void;
+  setLineCustomPrice: (productId: string, price: number | null) => void;
   checkout: (
     payment: SaleRecord["payment"],
     paymentMix: PaymentMix | undefined,
@@ -206,7 +213,11 @@ function clampCartToProducts(list: Product[], prev: CartLine[]): CartLine[] {
     if (block) continue;
     const qty = Math.min(line.qty, fresh.stock);
     if (qty <= 0) continue;
-    next.push({ product: fresh, qty });
+    next.push({
+      product: fresh,
+      qty,
+      customPrice: line.customPrice,
+    });
   }
   if (
     next.length === prev.length &&
@@ -225,6 +236,7 @@ function clampCartToProducts(list: Product[], prev: CartLine[]): CartLine[] {
 export function PosProvider({ children }: { children: ReactNode }) {
   const [products, setProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<CartLine[]>([]);
+  const [ticketDiscountPercent, setTicketDiscountPercentState] = useState(0);
   const [sales, setSales] = useState<SaleRecord[]>([]);
   const productsRef = useRef<Product[]>([]);
   productsRef.current = products;
@@ -569,6 +581,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
       const nextQty = line.qty + qty;
       if (nextQty <= 0) return prev.filter((_, j) => j !== i);
       next[i] = {
+        ...line,
         product: fresh,
         qty: Math.min(nextQty, fresh.stock),
       };
@@ -588,7 +601,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
       }
       return prev.map((l) =>
         l.product.id === productId
-          ? { product: fresh, qty: Math.min(qty, fresh.stock) }
+          ? { ...l, product: fresh, qty: Math.min(qty, fresh.stock) }
           : l
       );
     });
@@ -598,7 +611,36 @@ export function PosProvider({ children }: { children: ReactNode }) {
     setCart((prev) => prev.filter((l) => l.product.id !== productId));
   }, []);
 
-  const clearCart = useCallback(() => setCart([]), []);
+  const clearCart = useCallback(() => {
+    setCart([]);
+    setTicketDiscountPercentState(0);
+  }, []);
+
+  const setTicketDiscountPercent = useCallback((percent: number) => {
+    const pct = Number(percent);
+    if (!Number.isFinite(pct) || pct <= 0) {
+      setTicketDiscountPercentState(0);
+      return;
+    }
+    setTicketDiscountPercentState(Math.min(100, pct));
+  }, []);
+
+  const setLineCustomPrice = useCallback(
+    (productId: string, price: number | null) => {
+      setCart((prev) =>
+        prev.map((line) => {
+          if (line.product.id !== productId) return line;
+          if (price == null || !Number.isFinite(price) || price < 0) {
+            const next = { ...line };
+            delete next.customPrice;
+            return next;
+          }
+          return { ...line, customPrice: Math.round(price * 100) / 100 };
+        })
+      );
+    },
+    []
+  );
 
   const requireMongo = useCallback(() => {
     if (!useMongo) {
@@ -730,7 +772,16 @@ export function PosProvider({ children }: { children: ReactNode }) {
       }
 
       const tier = priceTierForCart(current);
-      const total = cartTotal(current);
+      const total = cartTotal(current, ticketDiscountPercent);
+      const anyCustom = current.some((line) => line.customPrice != null);
+      const discount =
+        ticketDiscountPercent > 0 && anyCustom
+          ? { kind: "mixto" as const, percent: ticketDiscountPercent }
+          : ticketDiscountPercent > 0
+            ? { kind: "ticket" as const, percent: ticketDiscountPercent }
+            : anyCustom
+              ? { kind: "pieza" as const }
+              : undefined;
       let mix: PaymentMix | undefined;
       if (payment === "mixto") {
         const err = validatePaymentMix(paymentMix ?? {}, total);
@@ -756,16 +807,18 @@ export function PosProvider({ children }: { children: ReactNode }) {
           paymentMix: mix,
           seller,
           priceTier: tier,
+          discount,
           items: current.map((l) => ({
             productId: l.product.id,
             qty: l.qty,
-            unitPrice: productPrice(l.product, tier),
+            unitPrice: lineUnitPrice(l, current),
           })),
         });
         const list = await productsApi.list();
         setProducts(list);
         setSales((s) => [sale, ...s]);
         setCart([]);
+        setTicketDiscountPercentState(0);
         return sale;
       }
 
@@ -774,11 +827,12 @@ export function PosProvider({ children }: { children: ReactNode }) {
         at: new Date().toISOString(),
         total,
         priceTier: tier,
+        discount,
         items: current.map((l) => ({
           name: productDisplayName(l.product),
           sku: l.product.sku,
           qty: l.qty,
-          unitPrice: productPrice(l.product, tier),
+          unitPrice: lineUnitPrice(l, current),
           metal: l.product.metal,
           metalOther: l.product.metalOther,
           unitCost: l.product.priceMayoreo,
@@ -810,9 +864,10 @@ export function PosProvider({ children }: { children: ReactNode }) {
       );
       setSales((s) => [sale, ...s]);
       setCart([]);
+      setTicketDiscountPercentState(0);
       return sale;
     },
-    [cart, useMongo, sellers]
+    [cart, useMongo, sellers, ticketDiscountPercent]
   );
 
   const value = useMemo(
@@ -832,6 +887,9 @@ export function PosProvider({ children }: { children: ReactNode }) {
       setQty,
       removeLine,
       clearCart,
+      ticketDiscountPercent,
+      setTicketDiscountPercent,
+      setLineCustomPrice,
       checkout,
       refreshSellers,
       createSeller,
@@ -864,6 +922,9 @@ export function PosProvider({ children }: { children: ReactNode }) {
       setQty,
       removeLine,
       clearCart,
+      ticketDiscountPercent,
+      setTicketDiscountPercent,
+      setLineCustomPrice,
       checkout,
       refreshSellers,
       createSeller,

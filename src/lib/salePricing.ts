@@ -25,9 +25,36 @@ export function priceTierForCart(lines: CartLine[]): PriceTier {
   return menudeo >= MAYOREO_MIN_TOTAL_MXN ? "mayoreo" : "menudeo";
 }
 
-export function cartTotal(lines: CartLine[]): number {
-  const tier = priceTierForCart(lines);
-  return cartSubtotalAtTier(lines, tier);
+/** Precio de lista, o el precio especial puesto con Descuento en esa pieza. */
+export function lineUnitPrice(line: CartLine, lines: CartLine[]): number {
+  if (
+    line.customPrice != null &&
+    Number.isFinite(line.customPrice) &&
+    line.customPrice >= 0
+  ) {
+    return line.customPrice;
+  }
+  return productPrice(line.product, priceTierForCart(lines));
+}
+
+export function cartMerchandise(lines: CartLine[]): number {
+  return lines.reduce(
+    (sum, line) => sum + lineUnitPrice(line, lines) * line.qty,
+    0
+  );
+}
+
+/** Total a cobrar. `ticketPercent` es un descuento sobre la cuenta (0–100). */
+export function cartTotal(lines: CartLine[], ticketPercent = 0): number {
+  const base = cartMerchandise(lines);
+  const pct = Math.min(100, Math.max(0, ticketPercent || 0));
+  return Math.round(base * (1 - pct / 100) * 100) / 100;
+}
+
+export function cartHasDiscount(lines: CartLine[], ticketPercent = 0): boolean {
+  return (
+    ticketPercent > 0 || lines.some((line) => line.customPrice != null)
+  );
 }
 
 export function priceTierLabel(tier: PriceTier): string {
